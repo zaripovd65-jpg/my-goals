@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Мои цели</title>
+<meta name="claude:search" content="Трекер целей на год в часах с ежедневными задачами, своими наказаниями и графиком активности. Тёмный фиолетовый дизайн для телефона.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(120% 60% at 0% 0%,#4A3391,transparent 60%),#121019;background-color:#121019;color:#F5F3FF;font:16px -apple-system,system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:20px 18px 100px;display:flex;flex-direction:column;gap:12px}
+main>*{animation:up .4s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(12px)}}
+@media (prefers-reduced-motion:reduce){main>*{animation:none}}
+h1{margin:0;font-size:30px}
+.m{color:#BDB7D6;font-size:14px}
+.c,nav{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:22px}
+.c{padding:14px;display:flex;flex-direction:column;gap:8px}
+.hero{border-radius:26px;padding:16px 18px;background:linear-gradient(135deg,#8366F5,#5B3FC0)}
+.hero b{font-size:48px}
+button,.b,input,select{min-height:48px;border-radius:14px;font:inherit}
+button,.b{border:1px solid rgba(255,255,255,.18);background:#2A2540;color:#fff;font-weight:600;padding:0 14px;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.p{background:linear-gradient(135deg,#FF8E7E,#FF6B62);color:#1A0B10;border:0}
+.pen{background:rgba(255,107,98,.14);border-color:rgba(255,120,110,.5);color:#FFB3AC;justify-content:flex-start;text-align:left;padding:10px 12px}
+input,select{width:100%;background:#1D1929;color:#F5F3FF;border:1px solid #766F99;padding:0 12px}
+label{font-weight:600;font-size:14px;display:flex;flex-direction:column;gap:6px}
+.r{display:flex;gap:8px}.r>*{flex:1}
+.bar{height:8px;border-radius:4px;background:#3B3554;overflow:hidden}.bar i{display:block;height:100%;background:#FF7A6E}
+.chart{display:flex;align-items:flex-end;gap:8px;height:150px;text-align:center}.chart div{flex:1}.chart i{display:block;border-radius:10px;background:#8366F5;margin-bottom:6px}
+nav{position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:436px;margin:auto;display:flex;gap:6px;padding:5px;background:#1D1929}
+nav button{flex:1;border:0;background:none}nav button.on{background:#F5F3FF;color:#171225}
+</style>
+</head>
+<body>
+<main id="v"><p class="m">Загрузка…</p></main>
+<nav id="n"></nav>
+<script>
+let S={goals:[],tasks:[],log:{},last:null,missed:[]},ref=null,tab='today',form=null,edit=null,note='',queue=Promise.resolve(),ready=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const num=x=>Math.round(x*100)/100;
+const today=()=>key(new Date());
+const day=k=>S.log[k]||{done:{},plan:0};
+const sum=o=>num(Object.values(o).reduce((a,b)=>a+b,0));
+const plan=k=>num(S.tasks.filter(t=>t.since<=k).reduce((a,t)=>a+t.h,0));
+function save(){
+  const k=today();S.log[k]={done:day(k).done,plan:plan(k)};
+  const data=JSON.parse(JSON.stringify(S));
+  try{window.webkit.messageHandlers.save.postMessage(JSON.stringify(data))}catch(e){}
+  if(ref)queue=queue.then(()=>ref.set(data)).then(()=>{if(note){note='';render()}}).catch(()=>{note='Не удалось сохранить в облаке. Проверьте интернет и вход в Claude.';render()});
+}
+function roll(){
+  const t=today();if(S.last===t)return;
+  if(S.last){
+    const d=new Date(S.last+'T12:00');
+    for(let i=0;i<60&&key(d)<t;i++,d.setDate(d.getDate()+1)){
+      const k=key(d),done=day(k).done;
+      S.tasks.filter(x=>x.since<=k&&!(x.id in done)).forEach(x=>S.missed.push({d:k,n:x.n,p:x.p}));
+      S.log[k]={done,plan:plan(k)};
+    }
+  }
+  S.missed=S.missed.slice(-20);S.last=t;save();
+}
+const head=(a,b)=>`<div><h1>${a}</h1><div class="m">${b}</div></div>`;
+const hero=(a,b,c)=>`<div class="hero">${a}<div><b>${b}</b> ${c}</div></div>`;
+const field=(id,l,extra)=>`<label>${l}<input id="${id}" ${extra||''}></label>`;
+function render(){
+  if(!ready)return;
+  const k=today(),done=day(k).done;let h=note?`<div class="c pen">${note}</div>`:'';
+  if(form==='task'){
+    h+=head('Новая задача','Повторяется каждый день')+field('fn','Задача','maxlength="80"')+field('fh','Сколько часов','type="number" step="0.25" min="0.25" max="24" inputmode="decimal"')+field('ft','Во сколько начать','type="time"')
+    +`<label>Годовая цель<select id="fg">${S.goals.map(g=>`<option value="${g.id}">${esc(g.n)}</option>`).join('')}</select></label>`
+    +field('fp','Моё наказание','maxlength="120"')+`<button class="p" data-a="saveTask">Сохранить</button><button data-a="close">Отмена</button><div class="m" id="err"></div>`;
+  }else if(form==='goal'){
+    h+=head('Новая цель','На год')+field('fn','Название','maxlength="80"')+field('fh','Сколько часов за год','type="number" min="1" inputmode="numeric"')+`<button class="p" data-a="saveGoal">Сохранить</button><button data-a="close">Отмена</button><div class="m" id="err"></div>`;
+  }else if(tab==='today'){
+    h+=head('Сегодня',new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))+hero('Выполнено сегодня',sum(done),`из ${plan(k)} ч`);
+    if(S.missed.length)h+=`<div class="c pen"><b>Пропущенные задачи: пора выполнить наказание</b>${S.missed.map(m=>`<div>${m.d.slice(8)}.${m.d.slice(5,7)} · ${esc(m.n)}: ${esc(m.p||'без наказания')}</div>`).join('')}<button data-a="clear">Скрыть список</button></div>`;
+    h+=S.tasks.map(t=>{const g=S.goals.find(g=>g.id===t.g);return `<div class="c">${edit===t.id?`<label>Наказание<input id="ep" maxlength="120" value="${esc(t.p)}"></label><button data-a="savePen" data-i="${t.id}">Сохранить наказание</button>`:`<button class="pen" data-a="edit" data-i="${t.id}">Наказание: ${esc(t.p||'не задано')} ✎</button>`}
+    <div><b>${esc(t.n)}</b><div class="m">${t.h} ч → ${esc(g?g.n:'без цели')}</div></div>
+    <div class="r">${t.t?`<a class="b" target="_blank" rel="noopener" href="shortcuts://run-shortcut?name=${encodeURIComponent('Будильник цели')}&input=text&text=${encodeURIComponent(t.t)}">Будильник ${esc(t.t)}</a>`:''}<button class="${t.id in done?'':'p'}" data-a="done" data-i="${t.id}">${t.id in done?'✓ Отменить':'Готово'}</button></div>
+    <button data-a="delTask" data-i="${t.id}">${edit==='del'+t.id?'Точно удалить?':'Удалить'}</button></div>`}).join('');
+    h+=S.goals.length?`<button class="p" data-a="newTask">Добавить задачу</button>`:`<p class="m">Сначала добавьте цель на год.</p><button class="p" data-a="newGoal">Добавить цель</button>`;
+  }else if(tab==='year'){
+    h+=head('Цели на год','Часы приходят из выполненных задач')+hero('Всего выполнено',num(S.goals.reduce((a,g)=>a+g.done,0)),`из ${num(S.goals.reduce((a,g)=>a+g.h,0))} ч`)
+    +S.goals.map(g=>{const p=Math.min(100,Math.round(g.done/g.h*100));return `<div class="c"><div class="r"><b>${esc(g.n)}</b><b style="text-align:right">${p}%</b></div><div class="bar"><i style="width:${p}%"></i></div><div class="m">${g.done} из ${g.h} ч</div><button data-a="delGoal" data-i="${g.id}">${edit==='del'+g.id?'Точно удалить?':'Удалить'}</button></div>`}).join('')+`<button class="p" data-a="newGoal">Добавить цель</button>`;
+  }else{
+    const week=[6,5,4,3,2,1,0].map(i=>{const d=new Date();d.setDate(d.getDate()-i);return{d,v:sum(day(key(d)).done)}}),max=Math.max(1,...week.map(w=>w.v));
+    h+=head('Активность','Дни, когда сделано больше плана')+`<div class="c"><div class="chart">${week.map(w=>`<div><span class="m">${w.v}</span><i style="height:${w.v/max*100}px"></i><span class="m">${w.d.toLocaleDateString('ru-RU',{weekday:'short'})}</span></div>`).join('')}</div></div>`;
+    const best=Object.keys(S.log).sort().reverse().filter(d=>sum(S.log[d].done)>S.log[d].plan);
+    h+=best.length?best.map(d=>`<div class="c"><b>${d.split('-').reverse().join('.')}</b><div class="m">${sum(S.log[d].done)} ч при плане ${S.log[d].plan} ч</div></div>`).join(''):'<p class="m">Пока таких дней нет.</p>';
+    h+=`<div class="c"><b>Отработал больше плана?</b><label>Цель<select id="xg">${S.goals.map(g=>`<option value="${g.id}">${esc(g.n)}</option>`).join('')}</select></label>${field('xh','Дополнительные часы сегодня','type="number" step="0.25" min="0.25" max="24" inputmode="decimal"')}<button data-a="extra">Добавить часы</button></div>`;
+  }
+  $('v').innerHTML=h;
+  $('n').innerHTML=[['today','Сегодня'],['year','Год'],['act','Активность']].map(x=>`<button class="${tab===x[0]?'on':''}" data-a="tab" data-i="${x[0]}">${x[1]}</button>`).join('');
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b||!ready)return;
+  const a=b.dataset.a,i=b.dataset.i,id=Date.now().toString(36),k=today();roll();
+  const add=(gid,v)=>{const g=S.goals.find(g=>g.id===gid);if(g)g.done=num(Math.max(0,g.done+v))};
+  if(a==='tab'){tab=i;form=edit=null}
+  else if(a==='newTask')form='task';else if(a==='newGoal')form='goal';else if(a==='close')form=null;
+  else if(a==='edit')edit=i;
+  else if(a==='savePen'){S.tasks.find(t=>t.id===i).p=$('ep').value.trim();edit=null;save()}
+  else if(a==='clear'){S.missed=[];save()}
+  else if(a==='done'){
+    const t=S.tasks.find(t=>t.id===i),d=day(k).done;
+    if(i in d){add(t.g,-d[i]);delete d[i]}else{d[i]=t.h;add(t.g,t.h)}
+    S.log[k]={done:d,plan:0};save();
+  }
+  else if(a==='delTask'||a==='delGoal'){
+    if(edit!=='del'+i)edit='del'+i;
+    else{if(a==='delTask')S.tasks=S.tasks.filter(t=>t.id!==i);else S.goals=S.goals.filter(g=>g.id!==i);edit=null;save()}
+  }
+  else if(a==='saveTask'||a==='saveGoal'){
+    const n=$('fn').value.trim(),h=Number($('fh').value);
+    if(!n||!(h>0)){$('err').textContent='Заполните название и часы.';return}
+    if(a==='saveGoal')S.goals.push({id,n,h,done:0});
+    else S.tasks.push({id,n,h,t:$('ft').value,g:$('fg').value,p:$('fp').value.trim(),since:k});
+    form=null;save();
+  }
+  else if(a==='extra'){
+    const v=Number($('xh').value),g=$('xg').value;if(!(v>0)||!g)return;
+    const d=day(k).done;d['x'+id]=v;add(g,v);S.log[k]={done:d,plan:0};save();
+  }
+  render();
+});
+(()=>{
+  try{Object.assign(S,JSON.parse(window.saved||'{}'))}catch(e){}
+  ready=true;roll();render();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.last!==today()){roll();render()}});
+})();
+</script>
+</body>
+</html>
